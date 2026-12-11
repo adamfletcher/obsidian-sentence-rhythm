@@ -1,16 +1,9 @@
 import { findSentenceRanges, SentenceBoundaryOptions } from './sentence-boundaries';
+import { classNamesForIndex, HighlightRange, rangeIndexForWordCount } from './highlight-ranges';
 
-export type HighlightCategory = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-
-export interface HighlightCategorySettings {
-	xsThreshold: number;
-	smThreshold: number;
-	mdThreshold: number;
-	lgThreshold: number;
-}
-
-export interface SentenceHighlightSettings extends SentenceBoundaryOptions, HighlightCategorySettings {
+export interface SentenceHighlightSettings extends SentenceBoundaryOptions {
 	enabled: boolean;
+	ranges: HighlightRange[];
 }
 
 export interface NumberRange {
@@ -21,27 +14,8 @@ export interface NumberRange {
 export interface SentenceHighlight {
 	start: number;
 	end: number;
+	rangeIndex: number;
 	className: string;
-}
-
-export function categoryForWordCount(wordCount: number, settings: HighlightCategorySettings): HighlightCategory {
-	if (wordCount <= settings.xsThreshold) {
-		return 'xs';
-	}
-
-	if (wordCount <= settings.smThreshold) {
-		return 'sm';
-	}
-
-	if (wordCount <= settings.mdThreshold) {
-		return 'md';
-	}
-
-	if (wordCount <= settings.lgThreshold) {
-		return 'lg';
-	}
-
-	return 'xl';
 }
 
 export function getSentenceHighlights(
@@ -53,11 +27,18 @@ export function getSentenceHighlights(
 		return [];
 	}
 
+	const groupCount = settings.ranges.length + 1;
+
 	return findSentenceRanges(text, settings)
 		.filter(sentence => !skipRanges.some(range => sentence.start <= range.max && sentence.end > range.min))
-		.map(sentence => ({
-			start: sentence.start,
-			end: sentence.end,
-			className: `sentence-length-${categoryForWordCount(sentence.wordCount, settings)}`,
-		}));
+		.map(sentence => {
+			const rangeIndex = rangeIndexForWordCount(sentence.wordCount, settings.ranges);
+
+			return {
+				start: sentence.start,
+				end: sentence.end,
+				rangeIndex,
+				className: classNamesForIndex(rangeIndex, groupCount),
+			};
+		});
 }

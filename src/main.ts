@@ -1,4 +1,4 @@
-import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Debouncer, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import {
 	ViewUpdate,
 	PluginValue,
@@ -11,44 +11,47 @@ import { RangeSetBuilder } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { DEFAULT_PERIOD_EXCLUSIONS, formatPeriodExclusions, parsePeriodExclusions } from './exclusion-settings';
 import { getSentenceHighlights, NumberRange } from './highlight-categories';
+import {
+	DEFAULT_FINAL_COLOR,
+	defaultRanges,
+	finalRangeLabel,
+	HighlightRange,
+	migrateSettings,
+	newRange,
+	parseMaxWords,
+	RangeLabel,
+	rangeLabel,
+	sortRanges,
+} from './highlight-ranges';
 
 interface SentenceRhythmPluginSettings {
-	xsColor: string,
-	smColor: string;
-	mdColor: string,
-	lgColor: string,
-	xlColor: string,
+	ranges: HighlightRange[],
+	finalColor: string,
 	textColor: string,
 	enabled: boolean,
-	xsThreshold: number,
-	smThreshold: number,
-	mdThreshold: number,
-	lgThreshold: number,
 	treatLineBreakAsSentenceEnd: boolean,
 	periodExclusionsEnabled: boolean,
 	periodExclusions: string[],
 }
 
 const DEFAULT_SETTINGS: SentenceRhythmPluginSettings = {
-	xsColor: '#fff2c8',
-	smColor: '#eadbf6',
-	mdColor: '#c5f2cd',
-	lgColor: '#f9caca',
-	xlColor: '#d1f6f4',
+	ranges: defaultRanges(),
+	finalColor: DEFAULT_FINAL_COLOR,
 	textColor: '#222222',
 	enabled: false,
-	xsThreshold: 2,
-	smThreshold: 5,
-	mdThreshold: 10,
-	lgThreshold: 20,
 	treatLineBreakAsSentenceEnd: false,
 	periodExclusionsEnabled: false,
 	periodExclusions: DEFAULT_PERIOD_EXCLUSIONS,
 }
 
+const COLOR_VARIABLE_PREFIX = '--sentence-length-highlight-color-';
+const TEXT_COLOR_VARIABLE = '--sentence-length-highlight-text-color';
+const RESORT_DELAY_MS = 800;
+
 export default class SentenceRhythmPlugin extends Plugin {
 	settings: SentenceRhythmPluginSettings;
 	forceViewUpdate: boolean;
+	private appliedColorCount = 0;
 
 	async onload() {
 		await this.loadSettings();
@@ -68,27 +71,40 @@ export default class SentenceRhythmPlugin extends Plugin {
 		this.updateStyles();
 	}
 
+	/** Colors for every group in highlight order: the sorted ranges followed by the final group. */
+	groupColors(): string[] {
+		return [...sortRanges(this.settings.ranges).map(range => range.color), this.settings.finalColor];
+	}
+
 	updateStyles() {
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-color-xs", this.settings.xsColor);
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-color-sm", this.settings.smColor);
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-color-md", this.settings.mdColor);
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-color-lg", this.settings.lgColor);
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-color-xl", this.settings.xlColor);
-		activeDocument.documentElement.style.setProperty("--sentence-length-highlight-text-color", this.settings.textColor);
+		const style = activeDocument.documentElement.style;
+		const colors = this.groupColors();
+
+		colors.forEach((color, index) => style.setProperty(`${COLOR_VARIABLE_PREFIX}${index}`, color));
+
+		for (let index = colors.length; index < this.appliedColorCount; index++) {
+			style.removeProperty(`${COLOR_VARIABLE_PREFIX}${index}`);
+		}
+
+		this.appliedColorCount = colors.length;
+		style.setProperty(TEXT_COLOR_VARIABLE, this.settings.textColor);
 	}
 
 	onunload() {
-		activeDocument.documentElement.style.removeProperty("--sentence-length-highlight-color-xs");
-		activeDocument.documentElement.style.removeProperty("--sentence-length-highlight-color-sm");
-		activeDocument.documentElement.style.removeProperty("--sentence-length-highlight-color-md");
-		activeDocument.documentElement.style.removeProperty("--sentence-length-highlight-color-lg");
-		activeDocument.documentElement.style.removeProperty("--sentence-length-highlight-color-xl");
+		const style = activeDocument.documentElement.style;
+
+		for (let index = 0; index < this.appliedColorCount; index++) {
+			style.removeProperty(`${COLOR_VARIABLE_PREFIX}${index}`);
+		}
+
+		style.removeProperty(TEXT_COLOR_VARIABLE);
+		activeDocument.body.classList.remove('sentence-length-highlighting-active');
 	}
 
-
-
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const raw = await this.loadData() as Record<string, unknown> | null;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, migrateSettings(raw));
+		activeDocument.body.classList.toggle('sentence-length-highlighting-active', this.settings.enabled);
 	}
 
 	async saveSettings() {
@@ -107,7 +123,7 @@ export default class SentenceRhythmPlugin extends Plugin {
 			}
 
 			update(update: ViewUpdate) {
-				
+
 				if (update.docChanged || update.viewportChanged || this.plugin.forceViewUpdate) {
 					this.decorations = this.buildDecorations(update.view);
 					this.plugin.forceViewUpdate = false;
@@ -143,15 +159,15 @@ export default class SentenceRhythmPlugin extends Plugin {
 					treatLineBreakAsSentenceEnd: this.plugin.settings.treatLineBreakAsSentenceEnd,
 					periodExclusionsEnabled: this.plugin.settings.periodExclusionsEnabled,
 					periodExclusions: this.plugin.settings.periodExclusions,
-					xsThreshold: this.plugin.settings.xsThreshold,
-					smThreshold: this.plugin.settings.smThreshold,
-					mdThreshold: this.plugin.settings.mdThreshold,
-					lgThreshold: this.plugin.settings.lgThreshold,
+					ranges: this.plugin.settings.ranges,
 				}, skipRanges);
 
 				for (const highlight of highlights) {
 					builder.add(highlight.start, highlight.end, Decoration.mark({
-						class: highlight.className
+						class: highlight.className,
+						attributes: {
+							style: `--sentence-length-range-color: var(${COLOR_VARIABLE_PREFIX}${highlight.rangeIndex})`,
+						},
 					}));
 				}
 
@@ -165,15 +181,29 @@ export default class SentenceRhythmPlugin extends Plugin {
 	}
 }
 
+interface RangeRow {
+	range: HighlightRange;
+	inputEl: HTMLInputElement;
+	labelEl: HTMLElement;
+}
+
 class SetenceLengthSettingsTab extends PluginSettingTab {
 	plugin: SentenceRhythmPlugin;
+	private rangesEl: HTMLElement | null = null;
+	private rangeRows: RangeRow[] = [];
+	private finalLabelEl: HTMLElement | null = null;
+	private resortRanges: Debouncer<[], void>;
 
 	constructor(app: App, plugin: SentenceRhythmPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
+		this.resortRanges = debounce(() => this.sortAndRedraw(), RESORT_DELAY_MS, true);
 	}
 
 	hide(): void {
+		this.resortRanges.cancel();
+		this.plugin.settings.ranges = sortRanges(this.plugin.settings.ranges);
+		this.plugin.updateStyles();
 		this.plugin.saveSettings().catch((error: unknown) => {
 			console.error("Sentence Rhythm: failed to save settings", error);
 			new Notice("Sentence Rhythm: failed to save settings. Check the console for details.");
@@ -195,67 +225,39 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}));
 
+		new Setting(containerEl)
+			.setName('Ranges')
+			.setDesc('Sentences are colored by word count. Ranges are sorted by length when you stop typing.')
+			.setHeading();
 
+		this.rangesEl = containerEl.createDiv({ cls: 'sentence-length-ranges' });
+		this.renderRanges();
 
-		new Setting(containerEl).setName('Colors').setHeading();
+		new Setting(containerEl)
+			.addButton(button => button
+				.setButtonText('Add range')
+				.onClick(async () => {
+					const ranges = sortRanges(this.plugin.settings.ranges);
+					ranges.push(newRange(ranges));
+					await this.applyRanges(ranges);
+				}))
+			.addButton(button => button
+				.setButtonText('Reset to default')
+				.onClick(async () => {
+					this.plugin.settings.finalColor = DEFAULT_FINAL_COLOR;
+					await this.applyRanges(defaultRanges());
+				}));
 
-		const colors: Record<string, string> = {
-			"xsColor": 'Extra short',
-			"smColor": 'Short',
-			"mdColor": 'Medium',
-			"lgColor": 'Long',
-			"xlColor": 'Extra long',
-			"textColor": 'Text color'
-		}
-
-		for (let key in colors) {
-			let typedKey = key as keyof SentenceRhythmPluginSettings;
-
-			// Make sure TypeScript knows this is a number property
-			if (typeof this.plugin.settings[typedKey] === 'string') {
-				new Setting(containerEl)
-					.setName(colors[key])
-					.setDesc(`(Default: ${DEFAULT_SETTINGS[typedKey]})`)
-
-					.addColorPicker(cp => cp
-						.setValue(this.plugin.settings[typedKey] as string)
-						.onChange(async (value) => {
-							(this.plugin.settings[typedKey] as string) = value;
-							this.plugin.updateStyles();
-							await this.plugin.saveSettings();
-						}));
-			}
-		}
-
-
-
-		new Setting(containerEl).setName('Lengths').setDesc('Less than or equal to').setHeading();
-
-		const thresholds: Record<string, string> = {
-			"xsThreshold": 'Extra short',
-			"smThreshold": 'Short',
-			"mdThreshold": 'Medium',
-			"lgThreshold": 'Long'
-		}
-
-		for (let key in thresholds) {
-			let typedKey = key as keyof SentenceRhythmPluginSettings;
-
-			// Make sure TypeScript knows this is a number property
-			if (typeof this.plugin.settings[typedKey] === 'number') {
-				new Setting(containerEl)
-					.setName(thresholds[key])
-					.setDesc(`(Default: ${DEFAULT_SETTINGS[typedKey]})`)
-					.addText(text => text
-						.setValue(String(this.plugin.settings[typedKey]))
-						.onChange(async (value) => {
-							const numValue = Number(value);
-							(this.plugin.settings[typedKey] as number) = numValue;
-							this.plugin.updateStyles();
-							await this.plugin.saveSettings();
-						}));
-			}
-		}
+		new Setting(containerEl)
+			.setName('Text color')
+			.setDesc(`(Default: ${DEFAULT_SETTINGS.textColor})`)
+			.addColorPicker(cp => cp
+				.setValue(this.plugin.settings.textColor)
+				.onChange(async (value) => {
+					this.plugin.settings.textColor = value;
+					this.plugin.updateStyles();
+					await this.plugin.saveSettings();
+				}));
 
 		new Setting(containerEl).setName('Advanced').setHeading();
 
@@ -263,8 +265,8 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 			.setName('Treat line break as sentence boundary')
 			.setDesc('Disabled by default. When disabled lines require a distinct end-of-sentence punctuation character to be highlighted')
 			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.treatLineBreakAsSentenceEnd) 
-				.onChange(async (value) => { 
+				.setValue(this.plugin.settings.treatLineBreakAsSentenceEnd)
+				.onChange(async (value) => {
 					this.plugin.settings.treatLineBreakAsSentenceEnd = value;
 					await this.plugin.saveSettings();
 				}));
@@ -295,7 +297,133 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 					this.plugin.settings.periodExclusions = parsePeriodExclusions(value);
 					await this.plugin.saveSettings();
 				}));
+	}
 
-			
+	private async applyRanges(ranges: HighlightRange[]) {
+		this.resortRanges.cancel();
+		this.plugin.settings.ranges = sortRanges(ranges);
+		this.plugin.updateStyles();
+		this.renderRanges();
+		await this.plugin.saveSettings();
+	}
+
+	private renderRanges(focusRange?: HighlightRange) {
+		const rangesEl = this.rangesEl;
+
+		if (!rangesEl) {
+			return;
 		}
+
+		rangesEl.empty();
+		this.rangeRows = [];
+
+		for (const range of this.plugin.settings.ranges) {
+			const setting = new Setting(rangesEl).setClass('sentence-length-range-row');
+			let inputEl: HTMLInputElement | null = null;
+
+			setting.addColorPicker(cp => cp
+				.setValue(range.color)
+				.onChange(async (value) => {
+					range.color = value;
+					this.plugin.updateStyles();
+					await this.plugin.saveSettings();
+				}));
+
+			setting.addText(text => {
+				inputEl = text.inputEl;
+				text.inputEl.type = 'number';
+				text.inputEl.min = '1';
+				text.inputEl.step = '1';
+				text.inputEl.addClass('sentence-length-range-input');
+				text.inputEl.setAttribute('aria-label', 'Maximum words');
+				text.setValue(String(range.maxWords))
+					.onChange(async (value) => {
+						const maxWords = parseMaxWords(value);
+
+						if (maxWords === null) {
+							return;
+						}
+
+						range.maxWords = maxWords;
+						this.refreshLabels();
+						this.plugin.updateStyles();
+						await this.plugin.saveSettings();
+						this.resortRanges();
+					});
+				text.inputEl.addEventListener('blur', () => {
+					if (!this.isSorted()) {
+						this.resortRanges.cancel();
+						this.sortAndRedraw();
+					}
+				});
+			});
+
+			const labelEl = setting.controlEl.createSpan({ cls: 'sentence-length-range-label' });
+
+			setting.addExtraButton(button => button
+				.setIcon('trash')
+				.setTooltip('Delete range')
+				.onClick(async () => {
+					await this.applyRanges(this.plugin.settings.ranges.filter(candidate => candidate !== range));
+				}));
+
+			if (inputEl) {
+				this.rangeRows.push({ range, inputEl, labelEl });
+			}
+		}
+
+		const finalSetting = new Setting(rangesEl).setClass('sentence-length-range-row');
+		finalSetting.addColorPicker(cp => cp
+			.setValue(this.plugin.settings.finalColor)
+			.onChange(async (value) => {
+				this.plugin.settings.finalColor = value;
+				this.plugin.updateStyles();
+				await this.plugin.saveSettings();
+			}));
+		finalSetting.controlEl.createDiv({ cls: 'sentence-length-range-input-spacer' });
+		this.finalLabelEl = finalSetting.controlEl.createSpan({ cls: 'sentence-length-range-label' });
+		finalSetting.controlEl.createDiv({ cls: 'sentence-length-range-button-spacer' });
+
+		this.refreshLabels();
+
+		if (focusRange) {
+			const row = this.rangeRows.find(candidate => candidate.range === focusRange);
+
+			if (row) {
+				row.inputEl.focus();
+			}
+		}
+	}
+
+	private refreshLabels() {
+		const ranges = this.plugin.settings.ranges;
+		this.rangeRows.forEach((row, index) => setLabel(row.labelEl, rangeLabel(index, ranges)));
+
+		if (this.finalLabelEl) {
+			const maxes = ranges.map(range => range.maxWords);
+			const last = maxes.length > 0 ? Math.max(...maxes) : 0;
+			setLabel(this.finalLabelEl, finalRangeLabel([{ maxWords: last, color: '' }]));
+		}
+	}
+
+	private isSorted(): boolean {
+		const ranges = this.plugin.settings.ranges;
+		return sortRanges(ranges).every((range, index) => range === ranges[index]);
+	}
+
+	private sortAndRedraw() {
+		if (this.isSorted()) {
+			return;
+		}
+
+		const focused = this.rangeRows.find(row => row.inputEl === activeDocument.activeElement)?.range;
+		this.plugin.settings.ranges = sortRanges(this.plugin.settings.ranges);
+		this.plugin.updateStyles();
+		this.renderRanges(focused);
+	}
+}
+
+function setLabel(el: HTMLElement, label: RangeLabel) {
+	el.setText(label.text);
+	el.toggleClass('is-empty', label.empty);
 }

@@ -1,74 +1,18 @@
 import * as assert from 'assert';
-import {
-	categoryForWordCount,
-	getSentenceHighlights,
-	HighlightCategorySettings,
-	SentenceHighlightSettings,
-} from './highlight-categories';
-
-const defaultCategorySettings: HighlightCategorySettings = {
-	xsThreshold: 2,
-	smThreshold: 5,
-	mdThreshold: 10,
-	lgThreshold: 20,
-};
+import { getSentenceHighlights, SentenceHighlightSettings } from './highlight-categories';
+import { defaultRanges } from './highlight-ranges';
 
 const defaultHighlightSettings: SentenceHighlightSettings = {
-	...defaultCategorySettings,
+	ranges: defaultRanges(),
 	enabled: true,
 	treatLineBreakAsSentenceEnd: false,
 	periodExclusionsEnabled: false,
 	periodExclusions: [],
 };
 
-assert.strictEqual(categoryForWordCount(2, defaultCategorySettings), 'xs');
-assert.strictEqual(categoryForWordCount(3, defaultCategorySettings), 'sm');
-assert.strictEqual(categoryForWordCount(5, defaultCategorySettings), 'sm');
-assert.strictEqual(categoryForWordCount(6, defaultCategorySettings), 'md');
-assert.strictEqual(categoryForWordCount(10, defaultCategorySettings), 'md');
-assert.strictEqual(categoryForWordCount(11, defaultCategorySettings), 'lg');
-assert.strictEqual(categoryForWordCount(20, defaultCategorySettings), 'lg');
-assert.strictEqual(categoryForWordCount(21, defaultCategorySettings), 'xl');
-
-assert.strictEqual(
-	categoryForWordCount(4, {
-		xsThreshold: 1,
-		smThreshold: 3,
-		mdThreshold: 4,
-		lgThreshold: 8,
-	}),
-	'md'
-);
-
-assert.strictEqual(
-	categoryForWordCount(7, {
-		xsThreshold: 10,
-		smThreshold: 5,
-		mdThreshold: 20,
-		lgThreshold: 30,
-	}),
-	'xs'
-);
-
-assert.strictEqual(
-	categoryForWordCount(11, {
-		xsThreshold: 10,
-		smThreshold: 5,
-		mdThreshold: 20,
-		lgThreshold: 30,
-	}),
-	'md'
-);
-
-assert.strictEqual(
-	categoryForWordCount(1, {
-		xsThreshold: Number.NaN,
-		smThreshold: 5,
-		mdThreshold: 10,
-		lgThreshold: 20,
-	}),
-	'sm'
-);
+const xs = 'sentence-length-range sentence-length-range-0 sentence-length-xs';
+const sm = 'sentence-length-range sentence-length-range-1 sentence-length-sm';
+const md = 'sentence-length-range sentence-length-range-2 sentence-length-md';
 
 assert.deepStrictEqual(
 	getSentenceHighlights('One sentence. Another sentence.', {
@@ -81,17 +25,17 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(
 	getSentenceHighlights('One sentence. Another sentence.', defaultHighlightSettings),
 	[
-		{ start: 0, end: 13, className: 'sentence-length-xs' },
-		{ start: 14, end: 31, className: 'sentence-length-xs' },
+		{ start: 0, end: 13, rangeIndex: 0, className: xs },
+		{ start: 14, end: 31, rangeIndex: 0, className: xs },
 	]
 );
 
 assert.deepStrictEqual(
 	getSentenceHighlights('Tiny. Medium sized sentence here. A much longer sentence has more than five words.', defaultHighlightSettings),
 	[
-		{ start: 0, end: 5, className: 'sentence-length-xs' },
-		{ start: 6, end: 33, className: 'sentence-length-sm' },
-		{ start: 34, end: 82, className: 'sentence-length-md' },
+		{ start: 0, end: 5, rangeIndex: 0, className: xs },
+		{ start: 6, end: 33, rangeIndex: 1, className: sm },
+		{ start: 34, end: 82, rangeIndex: 2, className: md },
 	]
 );
 
@@ -105,7 +49,7 @@ assert.deepStrictEqual(
 		],
 	),
 	[
-		{ start: 15, end: 29, className: 'sentence-length-xs' },
+		{ start: 15, end: 29, rangeIndex: 0, className: xs },
 	]
 );
 
@@ -118,8 +62,8 @@ assert.deepStrictEqual(
 		],
 	),
 	[
-		{ start: 0, end: 16, className: 'sentence-length-xs' },
-		{ start: 34, end: 49, className: 'sentence-length-xs' },
+		{ start: 0, end: 16, rangeIndex: 0, className: xs },
+		{ start: 34, end: 49, rangeIndex: 0, className: xs },
 	]
 );
 
@@ -130,6 +74,18 @@ assert.deepStrictEqual(
 		periodExclusions: ['Dr'],
 	}),
 	[
-		{ start: 0, end: 31, className: 'sentence-length-sm' },
+		{ start: 0, end: 31, rangeIndex: 1, className: sm },
+	]
+);
+
+// Not exactly 5 groups: no legacy classes
+assert.deepStrictEqual(
+	getSentenceHighlights('One sentence. A slightly longer sentence here.', {
+		...defaultHighlightSettings,
+		ranges: [{ maxWords: 3, color: '#000000' }],
+	}),
+	[
+		{ start: 0, end: 13, rangeIndex: 0, className: 'sentence-length-range sentence-length-range-0' },
+		{ start: 14, end: 46, rangeIndex: 1, className: 'sentence-length-range sentence-length-range-1' },
 	]
 );
