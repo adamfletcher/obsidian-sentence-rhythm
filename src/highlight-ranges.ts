@@ -92,30 +92,27 @@ export function pluralWords(count: number): string {
 	return count === 1 ? 'word' : 'words';
 }
 
-export interface RangeLabel {
-	text: string;
+export interface RangeRowLabels {
+	/** Shown before the max words input, e.g. "3 –" */
+	prefix: string;
+	/** Shown after the max words input, e.g. "words" */
+	suffix: string;
+	/** True when the range cannot match any sentence (its max is not above the previous range's max) */
 	empty: boolean;
 }
 
-/** Label for the range at index in a sorted list of ranges. */
-export function rangeLabel(index: number, sortedRanges: HighlightRange[]): RangeLabel {
+/** Labels either side of the max words input for the range at index in a sorted list of ranges. */
+export function rangeRowLabels(index: number, sortedRanges: HighlightRange[]): RangeRowLabels {
 	const min = index === 0 ? 1 : sortedRanges[index - 1].maxWords + 1;
 	const max = sortedRanges[index].maxWords;
 
-	if (min > max) {
-		return { text: 'no sentences', empty: true };
-	}
-
-	if (min === max) {
-		return { text: `${max} ${pluralWords(max)}`, empty: false };
-	}
-
-	return { text: `${min}-${max} words`, empty: false };
+	return { prefix: `${min} –`, suffix: pluralWords(max), empty: min > max };
 }
 
-export function finalRangeLabel(sortedRanges: HighlightRange[]): RangeLabel {
+/** Labels for the final group, laid out in the same columns as the other rows, e.g. "21+" and "words". */
+export function finalRangeRowLabels(sortedRanges: HighlightRange[]): RangeRowLabels {
 	const last = sortedRanges.length > 0 ? sortedRanges[sortedRanges.length - 1].maxWords : 0;
-	return { text: `${last + 1}+ words`, empty: false };
+	return { prefix: `${last + 1}+`, suffix: 'words', empty: false };
 }
 
 function isValidRange(value: unknown): value is HighlightRange {

@@ -1,4 +1,4 @@
-import { App, debounce, Debouncer, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, ButtonComponent, debounce, Debouncer, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import {
 	ViewUpdate,
 	PluginValue,
@@ -14,13 +14,12 @@ import { getSentenceHighlights, NumberRange } from './highlight-categories';
 import {
 	DEFAULT_FINAL_COLOR,
 	defaultRanges,
-	finalRangeLabel,
+	finalRangeRowLabels,
 	HighlightRange,
 	migrateSettings,
 	newRange,
 	parseMaxWords,
-	RangeLabel,
-	rangeLabel,
+	rangeRowLabels,
 	sortRanges,
 } from './highlight-ranges';
 
@@ -184,14 +183,16 @@ export default class SentenceRhythmPlugin extends Plugin {
 interface RangeRow {
 	range: HighlightRange;
 	inputEl: HTMLInputElement;
-	labelEl: HTMLElement;
+	prefixEl: HTMLElement;
+	suffixEl: HTMLElement;
 }
 
 class SetenceLengthSettingsTab extends PluginSettingTab {
 	plugin: SentenceRhythmPlugin;
 	private rangesEl: HTMLElement | null = null;
 	private rangeRows: RangeRow[] = [];
-	private finalLabelEl: HTMLElement | null = null;
+	private finalPrefixEl: HTMLElement | null = null;
+	private finalSuffixEl: HTMLElement | null = null;
 	private resortRanges: Debouncer<[], void>;
 
 	constructor(app: App, plugin: SentenceRhythmPlugin) {
@@ -227,26 +228,28 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Ranges')
-			.setDesc('Sentences are colored by word count. Ranges are sorted by length when you stop typing.')
 			.setHeading();
 
 		this.rangesEl = containerEl.createDiv({ cls: 'sentence-length-ranges' });
 		this.renderRanges();
 
-		new Setting(containerEl)
-			.addButton(button => button
-				.setButtonText('Add range')
-				.onClick(async () => {
-					const ranges = sortRanges(this.plugin.settings.ranges);
-					ranges.push(newRange(ranges));
-					await this.applyRanges(ranges);
-				}))
-			.addButton(button => button
-				.setButtonText('Reset to default')
-				.onClick(async () => {
-					this.plugin.settings.finalColor = DEFAULT_FINAL_COLOR;
-					await this.applyRanges(defaultRanges());
-				}));
+		const rangeButtonsEl = containerEl.createDiv({ cls: 'sentence-length-range-buttons' });
+
+		new ButtonComponent(rangeButtonsEl)
+			.setButtonText('Add range')
+			.setCta()
+			.onClick(async () => {
+				const ranges = sortRanges(this.plugin.settings.ranges);
+				ranges.push(newRange(ranges));
+				await this.applyRanges(ranges);
+			});
+
+		new ButtonComponent(rangeButtonsEl)
+			.setButtonText('Reset to default')
+			.onClick(async () => {
+				this.plugin.settings.finalColor = DEFAULT_FINAL_COLOR;
+				await this.applyRanges(defaultRanges());
+			});
 
 		new Setting(containerEl)
 			.setName('Text color')
@@ -329,13 +332,14 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}));
 
+			const prefixEl = setting.controlEl.createSpan({ cls: 'sentence-length-range-prefix' });
+
 			setting.addText(text => {
 				inputEl = text.inputEl;
 				text.inputEl.type = 'number';
 				text.inputEl.min = '1';
 				text.inputEl.step = '1';
 				text.inputEl.addClass('sentence-length-range-input');
-				text.inputEl.setAttribute('aria-label', 'Maximum words');
 				text.setValue(String(range.maxWords))
 					.onChange(async (value) => {
 						const maxWords = parseMaxWords(value);
@@ -358,17 +362,18 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 				});
 			});
 
-			const labelEl = setting.controlEl.createSpan({ cls: 'sentence-length-range-label' });
+			const suffixEl = setting.controlEl.createSpan({ cls: 'sentence-length-range-suffix' });
 
 			setting.addExtraButton(button => button
 				.setIcon('trash')
 				.setTooltip('Delete range')
+				.then(extra => extra.extraSettingsEl.addClass('sentence-length-range-delete'))
 				.onClick(async () => {
 					await this.applyRanges(this.plugin.settings.ranges.filter(candidate => candidate !== range));
 				}));
 
 			if (inputEl) {
-				this.rangeRows.push({ range, inputEl, labelEl });
+				this.rangeRows.push({ range, inputEl, prefixEl, suffixEl });
 			}
 		}
 
@@ -380,8 +385,8 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 				this.plugin.updateStyles();
 				await this.plugin.saveSettings();
 			}));
-		finalSetting.controlEl.createDiv({ cls: 'sentence-length-range-input-spacer' });
-		this.finalLabelEl = finalSetting.controlEl.createSpan({ cls: 'sentence-length-range-label' });
+		this.finalPrefixEl = finalSetting.controlEl.createSpan({ cls: 'sentence-length-range-prefix' });
+		this.finalSuffixEl = finalSetting.controlEl.createSpan({ cls: 'sentence-length-range-suffix sentence-length-range-final-suffix' });
 		finalSetting.controlEl.createDiv({ cls: 'sentence-length-range-button-spacer' });
 
 		this.refreshLabels();
@@ -397,12 +402,22 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 
 	private refreshLabels() {
 		const ranges = this.plugin.settings.ranges;
-		this.rangeRows.forEach((row, index) => setLabel(row.labelEl, rangeLabel(index, ranges)));
+		this.rangeRows.forEach((row, index) => {
+			const labels = rangeRowLabels(index, ranges);
+			row.prefixEl.setText(labels.prefix);
+			row.suffixEl.setText(labels.suffix);
+			row.prefixEl.toggleClass('is-empty', labels.empty);
+			row.suffixEl.toggleClass('is-empty', labels.empty);
+			row.inputEl.toggleClass('is-empty', labels.empty);
+			row.inputEl.title = labels.empty ? 'No sentences fall in this range' : '';
+		});
 
-		if (this.finalLabelEl) {
+		if (this.finalPrefixEl && this.finalSuffixEl) {
 			const maxes = ranges.map(range => range.maxWords);
 			const last = maxes.length > 0 ? Math.max(...maxes) : 0;
-			setLabel(this.finalLabelEl, finalRangeLabel([{ maxWords: last, color: '' }]));
+			const labels = finalRangeRowLabels([{ maxWords: last, color: '' }]);
+			this.finalPrefixEl.setText(labels.prefix);
+			this.finalSuffixEl.setText(labels.suffix);
 		}
 	}
 
@@ -421,9 +436,4 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 		this.plugin.updateStyles();
 		this.renderRanges(focused);
 	}
-}
-
-function setLabel(el: HTMLElement, label: RangeLabel) {
-	el.setText(label.text);
-	el.toggleClass('is-empty', label.empty);
 }

@@ -5,12 +5,12 @@ import {
 	DEFAULT_FINAL_COLOR,
 	DEFAULT_RANGE_COLORS,
 	defaultRanges,
-	finalRangeLabel,
+	finalRangeRowLabels,
 	migrateSettings,
 	newRange,
 	parseMaxWords,
 	rangeIndexForWordCount,
-	rangeLabel,
+	rangeRowLabels,
 	sortRanges,
 } from './highlight-ranges';
 
@@ -68,13 +68,13 @@ assert.strictEqual(parseMaxWords(''), null);
 assert.strictEqual(parseMaxWords('abc'), null);
 
 // Labels
-assert.deepStrictEqual(rangeLabel(0, ranges), { text: '1-2 words', empty: false });
-assert.deepStrictEqual(rangeLabel(1, ranges), { text: '3-5 words', empty: false });
-assert.deepStrictEqual(rangeLabel(0, [r(1)]), { text: '1 word', empty: false });
-assert.deepStrictEqual(rangeLabel(1, [r(2), r(3)]), { text: '3 words', empty: false });
-assert.deepStrictEqual(rangeLabel(1, [r(5), r(5)]), { text: 'no sentences', empty: true });
-assert.deepStrictEqual(finalRangeLabel(ranges), { text: '21+ words', empty: false });
-assert.deepStrictEqual(finalRangeLabel([]), { text: '1+ words', empty: false });
+assert.deepStrictEqual(rangeRowLabels(0, ranges), { prefix: '1 –', suffix: 'words', empty: false });
+assert.deepStrictEqual(rangeRowLabels(1, ranges), { prefix: '3 –', suffix: 'words', empty: false });
+assert.deepStrictEqual(rangeRowLabels(0, [r(1)]), { prefix: '1 –', suffix: 'word', empty: false });
+assert.deepStrictEqual(rangeRowLabels(1, [r(2), r(3)]), { prefix: '3 –', suffix: 'words', empty: false });
+assert.deepStrictEqual(rangeRowLabels(1, [r(5), r(5)]), { prefix: '6 –', suffix: 'words', empty: true });
+assert.deepStrictEqual(finalRangeRowLabels(ranges), { prefix: '21+', suffix: 'words', empty: false });
+assert.deepStrictEqual(finalRangeRowLabels([]), { prefix: '1+', suffix: 'words', empty: false });
 
 // Migration: full legacy data
 const legacy = migrateSettings({

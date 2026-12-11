@@ -24,22 +24,44 @@ body.sentence-length-highlighting-active .sentence-length-range {
 .sentence-length-range-row .setting-item-control {
     justify-content: flex-start;
     flex: 1 1 auto;
+    gap: var(--size-4-2);
 }
 
-.sentence-length-range-row .sentence-length-range-input,
-.sentence-length-range-row .sentence-length-range-input-spacer {
-    width: 5em;
-    flex: 0 0 5em;
+.sentence-length-range-row .sentence-length-range-prefix {
+    flex: 0 0 3.5em;
+    text-align: right;
+    white-space: nowrap;
 }
 
-.sentence-length-range-row .sentence-length-range-label {
-    flex: 1 1 auto;
-    padding-left: var(--size-4-2);
+.sentence-length-range-row .sentence-length-range-input {
+    width: 4.5em;
+    flex: 0 0 4.5em;
 }
 
-.sentence-length-range-row .sentence-length-range-label.is-empty {
+.sentence-length-range-row .sentence-length-range-suffix {
+    flex: 0 0 auto;
+    text-align: left;
+}
+
+.sentence-length-range-buttons {
+    display: flex;
+    gap: var(--size-4-2);
+    padding: var(--size-4-3) 0;
+}
+
+/* Final row reads as one phrase ("21+ words"): replace the column gap with a normal word space */
+.sentence-length-range-row .sentence-length-range-final-suffix {
+    margin-left: calc(0.25em - var(--size-4-2));
+}
+
+/* Push the delete button (or its spacer on the final row) to the right edge */
+.sentence-length-range-row .sentence-length-range-delete,
+.sentence-length-range-row .sentence-length-range-button-spacer {
+    margin-left: auto;
+}
+
+.sentence-length-range-row .is-empty {
     color: var(--text-muted);
-    font-style: italic;
 }
 
 .sentence-length-range-row .sentence-length-range-button-spacer {
