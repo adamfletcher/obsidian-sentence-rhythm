@@ -1,4 +1,4 @@
-import { App, ButtonComponent, debounce, Debouncer, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, debounce, Debouncer, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import {
 	ViewUpdate,
 	PluginValue,
@@ -228,28 +228,24 @@ class SetenceLengthSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Ranges')
-			.setHeading();
+			.setHeading()
+			.addButton(button => button
+				.setButtonText('Reset to default')
+				.onClick(async () => {
+					this.plugin.settings.finalColor = DEFAULT_FINAL_COLOR;
+					await this.applyRanges(defaultRanges());
+				}))
+			.addButton(button => button
+				.setButtonText('Add range')
+				.setCta()
+				.onClick(async () => {
+					const ranges = sortRanges(this.plugin.settings.ranges);
+					ranges.push(newRange(ranges));
+					await this.applyRanges(ranges);
+				}));
 
 		this.rangesEl = containerEl.createDiv({ cls: 'sentence-length-ranges' });
 		this.renderRanges();
-
-		const rangeButtonsEl = containerEl.createDiv({ cls: 'sentence-length-range-buttons' });
-
-		new ButtonComponent(rangeButtonsEl)
-			.setButtonText('Add range')
-			.setCta()
-			.onClick(async () => {
-				const ranges = sortRanges(this.plugin.settings.ranges);
-				ranges.push(newRange(ranges));
-				await this.applyRanges(ranges);
-			});
-
-		new ButtonComponent(rangeButtonsEl)
-			.setButtonText('Reset to default')
-			.onClick(async () => {
-				this.plugin.settings.finalColor = DEFAULT_FINAL_COLOR;
-				await this.applyRanges(defaultRanges());
-			});
 
 		new Setting(containerEl)
 			.setName('Text color')

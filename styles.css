@@ -43,12 +43,6 @@ body.sentence-length-highlighting-active .sentence-length-range {
     text-align: left;
 }
 
-.sentence-length-range-buttons {
-    display: flex;
-    gap: var(--size-4-2);
-    padding: var(--size-4-3) 0;
-}
-
 /* Final row reads as one phrase ("21+ words"): replace the column gap with a normal word space */
 .sentence-length-range-row .sentence-length-range-final-suffix {
     margin-left: calc(0.25em - var(--size-4-2));
