@@ -14,10 +14,6 @@ Once the plugin is installed you can toggle the highlighting on and off from the
 
 ## Customization
 
-From the plugin settings you can choose how many length ranges to use, the maximum number of words in each range, and the color for each. Sentences longer than the last range fall into a final group that has its own color. Use **Add range** to add a group and **Reset to default** to go back to the original five groups.
-
-Settings from earlier versions are migrated automatically.
-
 ### Advanced customization
 
 When active, the plugin applies the following CSS classes to each sentence depending on its length, which can be customized in your user stylesheet.
@@ -25,10 +21,10 @@ When active, the plugin applies the following CSS classes to each sentence depen
 * `.sentence-length-range` on every highlighted sentence
 * `.sentence-length-range-0`, `.sentence-length-range-1`, `.sentence-length-range-2`, … where `0` is the shortest range and the highest number is the final group
 
-When exactly five groups are configured (four ranges plus the final group) the original classes are also applied, for backwards compatibility:
+For backwards compatibility with the original version of this plugin, when exactly five groups are configured, the following class names are also applied:
 
-* .sentence-length-xs
-* .sentence-length-sm
-* .sentence-length-md
-* .sentence-length-lg
-* .sentence-length-xl
+* `.sentence-length-xs`
+* `.sentence-length-sm`
+* `.sentence-length-md`
+* `.sentence-length-lg`
+* `.sentence-length-xl`
